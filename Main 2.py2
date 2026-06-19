@@ -1,0 +1,134 @@
+import os
+from telegram import Update
+from telegram.ext import (
+    ApplicationBuilder,
+    CommandHandler,
+    ContextTypes
+)
+from tradingview_ta import TA_Handler, Interval
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+TOKEN = os.getenv("8855739302:AAFMmx-t-BdFfzVz7znm3ZjKDrm0puHQgZU")
+
+subscribers = set()
+
+def get_gold_analysis():
+    handler = TA_Handler(
+        symbol="XAUUSD",
+        screener="forex",
+        exchange="OANDA",
+        interval=Interval.INTERVAL_1_HOUR
+    )
+
+    analysis = handler.get_analysis()
+
+    summary = analysis.summary
+    indicators = analysis.indicators
+
+    recommendation = summary["RECOMMENDATION"]
+
+    rsi = round(indicators.get("RSI", 0), 2)
+    close = round(indicators.get("close", 0), 2)
+    ema20 = round(indicators.get("EMA20", 0), 2)
+    ema50 = round(indicators.get("EMA50", 0), 2)
+    ema200 = round(indicators.get("EMA200", 0), 2)
+
+    return {
+        "price": close,
+        "recommendation": recommendation,
+        "rsi": rsi,
+        "ema20": ema20,
+        "ema50": ema50,
+        "ema200": ema200
+    }
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    subscribers.add(update.effective_chat.id)
+
+    await update.message.reply_text(
+        "📈 أهلاً بك في بوت تحليل الذهب.\n\n"
+        "/gold السعر الحالي\n"
+        "/signal التوصية\n"
+        "/analysis التحليل الكامل\n"
+        "/market حالة السوق"
+    )
+
+async def gold(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    data = get_gold_analysis()
+
+    await update.message.reply_text(
+        f"💰 سعر الذهب الحالي:\n{data['price']}"
+    )
+
+async def signal(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    data = get_gold_analysis()
+
+    await update.message.reply_text(
+        f"🎯 التوصية الحالية:\n\n"
+        f"{data['recommendation']}\n\n"
+        f"RSI: {data['rsi']}"
+    )
+
+async def analysis(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    data = get_gold_analysis()
+
+    text = (
+        "📊 تحليل الذهب XAUUSD\n\n"
+        f"💰 السعر: {data['price']}\n"
+        f"📈 RSI: {data['rsi']}\n"
+        f"EMA20: {data['ema20']}\n"
+        f"EMA50: {data['ema50']}\n"
+        f"EMA200: {data['ema200']}\n\n"
+        f"🎯 التوصية: {data['recommendation']}"
+    )
+
+    await update.message.reply_text(text)
+
+async def market(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "🕒 سوق الذهب يعمل من مساء الأحد إلى مساء الجمعة "
+        "مع توقفات قصيرة حسب مزود السيولة."
+    )
+
+async def hourly_signal(app):
+    try:
+        data = get_gold_analysis()
+
+        text = (
+            "🚨 تحديث الذهب\n\n"
+            f"💰 السعر: {data['price']}\n"
+            f"📈 RSI: {data['rsi']}\n"
+            f"🎯 التوصية: {data['recommendation']}"
+        )
+
+        for user in subscribers:
+            await app.bot.send_message(user, text)
+
+    except Exception as e:
+        print(e)
+
+async def scheduled_job(application):
+    await hourly_signal(application)
+
+def main():
+    app = ApplicationBuilder().token(TOKEN).build()
+
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("gold", gold))
+    app.add_handler(CommandHandler("signal", signal))
+    app.add_handler(CommandHandler("analysis", analysis))
+    app.add_handler(CommandHandler("market", market))
+
+    scheduler = AsyncIOScheduler()
+    scheduler.add_job(
+        lambda: app.create_task(scheduled_job(app)),
+        "interval",
+        hours=1
+    )
+    scheduler.start()
+
+    app.run_polling()
+
+if __name__ == "__main__":
+    main()
+    
